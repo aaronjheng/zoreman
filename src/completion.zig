@@ -56,7 +56,7 @@ pub const Shell = enum {
 const root_subcommands = [_][]const u8{ "check", "completion", "export", "help", "run", "start", "version" };
 /// Commands accepted by `zoreman run COMMAND`. Sorted; keep in sync with the
 /// known-command list in main.zig.
-const run_commands = [_][]const u8{ "list", "restart", "restart-all", "start", "status", "stop", "stop-all" };
+const run_commands = [_][]const u8{ "add", "list", "restart", "restart-all", "start", "status", "stop", "stop-all" };
 /// Long options of the root command. Sorted; keep in sync with cli.zig.
 const long_options = [_][]const u8{
     "--baseport",
@@ -164,7 +164,7 @@ pub fn completeWithNames(
             // `run COMMAND`: complete the command name itself.
             if (!starts_with_dash) try filterAppend(alloc, &out, &run_commands, partial);
         } else if (runTakesProcs(scan.sub_args[0])) {
-            // `run start|stop|restart PROCESS...`.
+            // `run add|start|stop|restart PROCESS...`.
             try appendProcNames(alloc, &out, names, partial, scan.sub_args[1..]);
         }
         // list/status/stop-all/restart-all/unknown take no further args.
@@ -322,7 +322,7 @@ fn matchesLong(given: []const u8, name: []const u8) bool {
 }
 
 fn runTakesProcs(cmd: []const u8) bool {
-    const proc_cmds = [_][]const u8{ "restart", "start", "stop" };
+    const proc_cmds = [_][]const u8{ "add", "restart", "start", "stop" };
     for (proc_cmds) |c| if (mem.eql(u8, cmd, c)) return true;
     return false;
 }

@@ -187,7 +187,7 @@ const RootCmd: CommandT = .{
             .vals = &.{
                 ValueT.ofType([]const u8, .{
                     .name = "COMMAND",
-                    .description = "start/stop/stop-all/restart/restart-all/list/status",
+                    .description = "add/start/stop/stop-all/restart/restart-all/list/status",
                 }),
                 ValueT.ofType([]const u8, .{
                     .name = "PROCESS",

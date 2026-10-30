@@ -14,7 +14,9 @@ const log_mod = @import("log.zig");
 const logger = log.scoped(.zoreman);
 
 /// Runtime state for one managed process. Decoupled from the static Procfile
-/// entry: name/command are borrowed slices owned by the Procfile.
+/// entry: name/command are borrowed slices — owned by the startup Procfile's
+/// arena for procs registered in `init`, or by `Supervisor.strings` for procs
+/// registered later via RPC `add`.
 pub const RuntimeProc = struct {
     name: []const u8,
     command: []const u8,
@@ -41,11 +43,28 @@ pub const SupervisorOptions = struct {
     exit_on_error: bool = false,
     exit_on_stop: bool = true,
     logtime: bool = true,
+    /// Path of the Procfile the supervisor was started from. Borrowed; must
+    /// outlive the supervisor. `procAdd` re-reads this file so edits made
+    /// since startup are honored.
+    procfile_path: []const u8,
     /// Optional environment overrides (e.g. from .env). Merged on top of
     /// `parent_env` when constructing each child env.
     env_override: ?*const std.process.Environ.Map = null,
     parent_env: *const std.process.Environ.Map,
 };
+
+/// Per-process `PORT` env assignment: `baseport + 100 * position`, so sibling
+/// processes spread over a range instead of colliding. The position is the
+/// proc's index in the runtime list, which keeps ports stable for already
+/// registered procs; procs added later via RPC `add` always land after them.
+/// Computes in u32 so a large baseport or many entries can't silently wrap;
+/// reject configurations that would overflow u16 instead of
+/// `@intCast`-panicking later.
+pub fn allocPort(baseport: u16, index: usize) error{PortOutOfRange}!u16 {
+    const computed: u32 = @as(u32, baseport) + @as(u32, @intCast(index)) * 100;
+    if (computed > std.math.maxInt(u16)) return error.PortOutOfRange;
+    return @intCast(computed);
+}
 
 pub const Supervisor = struct {
     allocator: Allocator,
@@ -55,6 +74,11 @@ pub const Supervisor = struct {
     proc_map: std.StringHashMapUnmanaged(usize) = .empty,
     sink: log_mod.LogSink,
     options: SupervisorOptions,
+    /// Owns name/command strings for procs registered after `init` (RPC
+    /// `add`). Strings of procs registered in `init` are borrowed from the
+    /// caller's Procfile, which outlives `run()`. Freed last in `deinit`:
+    /// `procs` items and `proc_map` keys reference it.
+    strings: std.heap.ArenaAllocator,
 
     mutex: Io.Mutex = .init,
     /// Signaled by wait_thread when a child exits, or by RPC after start.
@@ -106,12 +130,7 @@ pub const Supervisor = struct {
             if (rp.name.len > max_name) max_name = rp.name.len;
             try proc_map.put(allocator, rp.name, i);
             if (options.set_ports) {
-                // Compute in u32 so a large baseport or many entries can't
-                // silently wrap; reject configurations that would overflow
-                // u16 instead of `@intCast`-panicking later.
-                const computed: u32 = @as(u32, options.baseport) + @as(u32, @intCast(i)) * 100;
-                if (computed > std.math.maxInt(u16)) return error.PortOutOfRange;
-                rp.port = @intCast(computed);
+                rp.port = try allocPort(options.baseport, i);
             }
         }
 
@@ -122,6 +141,7 @@ pub const Supervisor = struct {
             .proc_map = proc_map,
             .sink = log_mod.LogSink.init(io, max_name, options.logtime),
             .options = options,
+            .strings = std.heap.ArenaAllocator.init(allocator),
         };
     }
 
@@ -136,6 +156,9 @@ pub const Supervisor = struct {
             if (p.stderr_buffer.len > 0) self.allocator.free(p.stderr_buffer);
         }
         self.procs.deinit(self.allocator);
+        // Strings must outlive `procs` items and `proc_map` keys, which
+        // reference them; free the arena only after both are torn down.
+        self.strings.deinit();
     }
 
     fn findIndexLocked(self: *Supervisor, name: []const u8) ?usize {
@@ -461,6 +484,81 @@ pub const Supervisor = struct {
         defer self.allocator.free(names);
 
         for (names) |n| try self.rpcRestart(n);
+    }
+
+    /// RPC: register and start named procs from the *current* Procfile on
+    /// disk, honoring edits made since `start`. Per name:
+    ///
+    /// - unknown on disk: error, nothing is registered (all names are
+    ///   validated before any state changes, mirroring `Supervisor.init`)
+    /// - not registered yet: added (appends it to `list`/`status`, assigns a
+    ///   new port) and started
+    /// - registered but stopped: refreshed with the latest command from disk
+    ///   and started
+    /// - registered and running: left alone; command edits apply only after
+    ///   it stops (no restart side effects here)
+    ///
+    /// A name appearing twice is idempotent. One registered string per name
+    /// is copied into the supervisor arena, so the re-parsed Procfile is
+    /// freed when this returns. `.env` files are read once at supervisor
+    /// startup: added procs run with that environment, not a re-read one.
+    pub fn procAdd(self: *Supervisor, names: []const []const u8) !void {
+        if (names.len == 0) return error.NoProcSpecified;
+
+        var pf = try procfile_mod.parseFile(self.allocator, self.io, self.options.procfile_path);
+        defer pf.deinit();
+
+        // Fail loud before touching runtime state, mirroring `Supervisor.init`.
+        for (names) |name| {
+            if (pf.find(name) == null) return error.UnknownProc;
+        }
+
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+
+        for (names) |name| {
+            const e = pf.find(name).?;
+            const idx = self.findIndexLocked(name) orelse try self.appendProcLocked(e.*);
+            const proc = &self.procs.items[idx];
+            if (proc.child != null) continue; // already running: leave it alone
+            // Stopped procs pick up an edited command before starting.
+            try self.refreshCommandLocked(proc, e.command);
+            try self.spawnLocked(idx);
+        }
+    }
+
+    /// Caller must hold `self.mutex`. Register a new proc from a freshly
+    /// parsed Procfile entry: name/command are copied into the supervisor
+    /// arena so the source Procfile may be freed when `procAdd` returns.
+    /// Returns the new proc's index; spawns nothing and takes no locks.
+    fn appendProcLocked(self: *Supervisor, e: procfile_mod.Entry) !usize {
+        const strings = self.strings.allocator();
+        const name = try strings.dupe(u8, e.name);
+        const command = try strings.dupe(u8, e.command);
+
+        const idx = self.procs.items.len;
+        var rp = RuntimeProc{ .name = name, .command = command };
+        if (self.options.set_ports) {
+            rp.port = try allocPort(self.options.baseport, idx);
+        }
+
+        try self.procs.append(self.allocator, rp);
+        errdefer self.procs.items.len -= 1;
+        try self.proc_map.put(self.allocator, name, idx);
+
+        // Keep log-line name padding aligned for the next spawn. Colors are
+        // derived from the index, so the new proc gets the next one for free.
+        self.sink.growWidth(name.len);
+        return idx;
+    }
+
+    /// Caller must hold `self.mutex`. Point a registered proc at a freshly
+    /// parsed command so its next start respawns the new definition. The old
+    /// command string is deliberately not freed: it is either borrowed from
+    /// the startup Procfile, or arena-owned where freeing is a no-op.
+    fn refreshCommandLocked(self: *Supervisor, proc: *RuntimeProc, command: []const u8) !void {
+        if (mem.eql(u8, proc.command, command)) return;
+        proc.command = try self.strings.allocator().dupe(u8, command);
     }
 
     /// Caller must hold `self.mutex`. Spawns a kill-timer thread that

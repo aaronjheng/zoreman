@@ -35,6 +35,16 @@ pub const LogSink = struct {
         return .{ .io = io, .max_name_width = max_name_width, .show_time = show_time };
     }
 
+    /// Grow `max_name_width` when a wider proc name joins the list via RPC
+    /// `add` (the width is derived from proc-list positions at init). Takes
+    /// the sink's own mutex so a reader thread mid-`writeLine` is not racing
+    /// the read of the new width.
+    pub fn growWidth(self: *LogSink, len: usize) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (len > self.max_name_width) self.max_name_width = len;
+    }
+
     /// Print one line, with proc name prefix and (optional) timestamp.
     /// `line` should not contain a trailing newline. `color_index` selects
     /// the ANSI color used for the prefix (timestamp + name + separator),

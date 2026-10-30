@@ -8,7 +8,7 @@ const supervisor_mod = @import("supervisor.zig");
 
 /// Wire protocol: one JSON object per line in each direction.
 ///
-/// Request:  {"cmd":"start|stop|stop-all|restart|restart-all|list|status","args":["..."]}
+/// Request:  {"cmd":"add|start|stop|stop-all|restart|restart-all|list|status","args":["..."]}
 /// Response: {"ok":true,"out":"...","err":"..."}
 ///
 /// Connections close after a single request/response cycle, like Go net/rpc.

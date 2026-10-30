@@ -115,6 +115,13 @@ pub const Server = struct {
             for (req.args) |name| try sup.rpcStart(name);
             return .{ .ok = true };
         }
+        if (mem.eql(u8, req.cmd, "add")) {
+            if (req.args.len == 0) {
+                return .{ .ok = false, .err = "no proc specified" };
+            }
+            try sup.procAdd(req.args);
+            return .{ .ok = true };
+        }
         if (mem.eql(u8, req.cmd, "restart")) {
             for (req.args) |name| try sup.rpcRestart(name);
             return .{ .ok = true };

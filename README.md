@@ -60,6 +60,7 @@ zoreman help [TASK]                 Show help for zoreman or a subcommand
 `run COMMAND` accepts:
 
 ```text
+add PROCESS...      register & start processes from the current Procfile
 start PROCESS...
 stop PROCESS...
 stop-all
@@ -68,6 +69,13 @@ restart-all
 list
 status
 ```
+
+`add` re-reads the Procfile from disk at the time of the call, so processes
+you add to a running supervisor pick up the file as edited. Processes the
+supervisor already knows keep their state: stopped ones are started with the
+latest command from disk, running ones are left alone. `.env` files are only
+loaded once at `zoreman start` time — added processes run with that
+environment.
 
 ## Shell completion
 
@@ -93,7 +101,7 @@ defining `web` and `worker`:
 zoreman start <TAB>        # db web worker
 zoreman start we<TAB>      # web worker
 zoreman run stop we<TAB>   # web
-zoreman run <TAB>          # list restart restart-all start status stop stop-all
+zoreman run <TAB>          # add list restart restart-all start status stop stop-all
 ```
 
 Names already typed on the line are not offered again. When the cursor sits in
@@ -168,6 +176,7 @@ zoreman run status         # *web\n*worker\n
 zoreman run stop web       # gracefully stops web
 zoreman run start web      # starts it again
 zoreman run restart-all    # restarts every process
+zoreman run add worker     # registers worker from the (edited) Procfile and starts it
 ```
 
 The wire protocol is one-line JSON over TCP. It is **not** compatible with

@@ -147,6 +147,21 @@ test "config: rpcServerAddress override" {
 }
 
 // -----------------------------------------------------------------------
+// Supervisor (pure helpers)
+// -----------------------------------------------------------------------
+
+test "supervisor: allocPort spreads 100 per position" {
+    try testing.expectEqual(@as(u16, 5000), try supervisor.allocPort(5000, 0));
+    try testing.expectEqual(@as(u16, 5100), try supervisor.allocPort(5000, 1));
+    try testing.expectEqual(@as(u16, 65535), try supervisor.allocPort(65535, 0));
+}
+
+test "supervisor: allocPort rejects u16 overflow" {
+    try testing.expectError(error.PortOutOfRange, supervisor.allocPort(65500, 1));
+    try testing.expectError(error.PortOutOfRange, supervisor.allocPort(65535, 1));
+}
+
+// -----------------------------------------------------------------------
 // Log coloring
 // -----------------------------------------------------------------------
 
@@ -240,9 +255,15 @@ test "completion: run command position offers run commands" {
     const got = try completeWords(&.{ "run", "" }, null);
     defer testing.allocator.free(got);
     try expectCandidates(
-        &.{ "list", "restart", "restart-all", "start", "status", "stop", "stop-all" },
+        &.{ "add", "list", "restart", "restart-all", "start", "status", "stop", "stop-all" },
         got,
     );
+}
+
+test "completion: run add offers proc names" {
+    const got = try completeWords(&.{ "run", "add", "" }, &proc_names);
+    defer testing.allocator.free(got);
+    try expectCandidates(&proc_names, got);
 }
 
 test "completion: run proc commands offer proc names" {

@@ -200,6 +200,7 @@ fn cmdStart(
         .exit_on_error = parsed.config.exit_on_error,
         .exit_on_stop = parsed.config.exit_on_stop,
         .logtime = parsed.config.logtime,
+        .procfile_path = parsed.config.procfile,
         .env_override = &env_override,
         .parent_env = parent_env,
     }) catch |err| {
@@ -257,7 +258,7 @@ fn cmdRun(
     args: []const []const u8,
     stderr: *Io.Writer,
 ) !u8 {
-    const known = [_][]const u8{ "start", "stop", "stop-all", "restart", "restart-all", "list", "status" };
+    const known = [_][]const u8{ "add", "start", "stop", "stop-all", "restart", "restart-all", "list", "status" };
     var ok = false;
     for (known) |k| if (mem.eql(u8, k, command)) {
         ok = true;
