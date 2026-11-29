@@ -16,7 +16,7 @@ zoreman start [PROCESS...]          Start one or more processes (all if omitted)
 zoreman run COMMAND [PROCESS...]    Talk to a running supervisor over RPC
 zoreman export FORMAT LOCATION      Export the Procfile to another process manager
 zoreman version                     Print the zoreman version
-zoreman completion bash|zsh|fish   Print a completion script (hidden from the usage)
+zoreman completion bash|zsh|fish   Print a completion script
 zoreman help | usage | --help       Usage on stderr, exit 0
 ```
 
@@ -175,7 +175,7 @@ time with `zig build -Dversion=X.Y.Z`.
 
 ## zoreman completion SHELL
 
-Hidden from the usage. Prints a bash, zsh or fish completion script to stdout, exit `0`:
+Prints a bash, zsh or fish completion script to stdout, exit `0`:
 
 ```sh
 zoreman completion bash > ~/.local/share/bash-completion/completions/zoreman

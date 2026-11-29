@@ -63,6 +63,7 @@ zoreman start [PROCESS...]          Start one or more processes (all if omitted)
 zoreman run COMMAND [PROCESS...]    Talk to a running supervisor over RPC
 zoreman export FORMAT LOCATION      Export the Procfile to another process manager
 zoreman version                     Print the zoreman version
+zoreman completion bash|zsh|fish   Print a shell completion script
 zoreman help [TASK]                 Show help for zoreman or a subcommand
 ```
 

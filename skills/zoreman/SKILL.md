@@ -38,7 +38,7 @@ zoreman version        # 1.0.0
 ```
 
 - `version` is a subcommand; there is no `-v`/`--version`. `completion bash|zsh|fish` prints a
-  completion script (hidden from the usage); it completes process names from the Procfile.
+  completion script; it completes process names from the Procfile.
 - `-h`, `--help`, `help`, `usage` and a bare `zoreman` print the usage to **stderr** and exit
   `0`. `zoreman help start` is not per-command help: it prints an `error(cova)` line plus the
   root usage, also exit `0`.

@@ -206,12 +206,11 @@ const RootCmd: CommandT = .{
             },
         },
         .{ .name = "version", .description = "Print zoreman version" },
-        // Hidden: emits a shell completion script that calls back into the
-        // hidden `__complete` protocol handled in main.zig (see completion.zig).
+        // Emits a shell completion script that calls back into the
+        // `__complete` protocol handled in main.zig (see completion.zig).
         .{
             .name = "completion",
             .description = "Generate a shell completion script (bash, fish, zsh)",
-            .hidden = true,
             .vals = &.{
                 ValueT.ofType([]const u8, .{ .name = "SHELL", .description = "bash, fish, or zsh" }),
             },
