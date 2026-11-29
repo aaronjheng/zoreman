@@ -21,6 +21,15 @@ zig build -Doptimize=ReleaseSafe
 
 The resulting binary lives at `zig-out/bin/zoreman`.
 
+## Agent Skills
+
+An [Agent Skill](https://agentskills.io) for coding agents is available in
+[`skills/zoreman`](skills/zoreman/SKILL.md):
+
+```sh
+skills add aaronjheng/zoreman --skill zoreman --global
+```
+
 ## Quick start
 
 Create a `Procfile`:

@@ -21,4 +21,28 @@ ignoreWords:
   - dotenv
   - goreman
   - Doptimize
+  - upstart
+  - nohup
+  - supervisord
+  - overmind
+  - hivemind
+  - logtime
+  - baseport
+  - chdir
+  - pidfile
+  - respawn
+  - respawns
+  - inlines
+  - tightenings
+  - CLICOLOR
+  - myapp
+  - aaronjheng
+  - setuid
+  - runit
+  - zfunc
+  - fpath
+  - compinit
+  - pgrep
+  - newproc
+  - Dversion
 import: []
