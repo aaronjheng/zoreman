@@ -1,19 +1,18 @@
 ---
 name: zoreman
 description: >-
-  Runs Procfile-based applications with `zoreman`, the foreman/goreman clone in Zig from
-  aaronjheng/zoreman: validates a Procfile with `zoreman check`, starts every entry with
-  `zoreman start` (one `/bin/sh -c` child per line, auto-assigned `PORT` 5000/5100/…, `.env`
-  merged into the children, prefixed log lines), drives the running supervisor from another shell
-  with `zoreman run add|list|status|start|stop|restart|stop-all|restart-all` over its TCP RPC port,
-  and exports the Procfile with `zoreman export upstart`. Use when the user asks to write or
-  validate a Procfile, run several development processes together (web, worker, …), give each one
-  a port, load `.env` into them, see which are running, add or restart one without touching the
-  others, stop everything, set up shell completion for process names, or troubleshoot
-  `ConnectFailed`, `InvalidServerAddress`, `UnknownProc`, `no proc specified`, `unknown proc`, `empty command in Procfile`, `duplicate proc name`, `no valid entry`,
-  `Could not parse Option`, or a supervisor that will not exit. Not for foreman, goreman,
-  overmind, hivemind or nf themselves, not for systemd, supervisord, pm2, Docker Compose or
-  production process management, and not for Go's `net/rpc` (zoreman's wire format is private).
+  `zoreman` runs Procfile apps: a foreman/goreman clone in Zig (aaronjheng/zoreman). `check`
+  validates a Procfile, `start` runs each line as an `/bin/sh -c` child with auto-assigned `PORT`,
+  `.env` merged in, prefixed logs, `run add|list|status|start|stop|restart|stop-all|restart-all`
+  controls the live supervisor over TCP RPC. Use when the user asks to write or validate a
+  Procfile, run several dev processes together (web, worker, …), load `.env`, see what is
+  running, add or restart one without touching the others, stop everything, enable shell
+  completion for process names, or troubleshoot `ConnectFailed`, `InvalidServerAddress`,
+  `UnknownProc`, `no proc specified`, `unknown proc`, `empty command in Procfile`,
+  `duplicate proc name`, `no valid entry`, `Could not parse Option`, or a supervisor that will
+  not exit. Not for foreman, goreman, overmind, hivemind, nf, systemd, supervisord, pm2,
+  Docker Compose or production process management, or Go's `net/rpc` (zoreman's wire format is
+  private).
 license: BSD-3-Clause
 metadata:
   version: "1"
