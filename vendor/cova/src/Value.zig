@@ -465,39 +465,47 @@ pub fn Generic(comptime config: Config) type {
     }
     // Custom Implementation
     else customUnion: {
+        @setEvalBranchQuota(@max(100_000, @as(u32, config.max_int_bit_width) * 100));
         const base_union = union(enum) {
             bool: Typed(bool, config),
             string: Typed([]const u8, config),
         };
         const base_info = @typeInfo(base_union).@"union";
         const base_tag_info = @typeInfo(base_info.tag_type.?).@"enum";
-        // Working field lists. Zig 0.17 removed `builtin.Type.UnionField` /
-        // `EnumField` (type info now uses parallel arrays), so this builder
-        // accumulates names/types/values and constructs the final types with
-        // `@Union`/`@Enum` below.
-        var u_names: []const [:0]const u8 = base_info.field_names;
-        var u_types: []const type = base_info.field_types;
-        var t_names: []const [:0]const u8 = base_tag_info.field_names;
-        var t_vals: []const comptime_int = base_tag_info.field_values;
+
+        const int_fields: usize = if (config.use_custom_bit_width_range)
+            (@as(usize, config.max_int_bit_width) - config.min_int_bit_width + 1) * 2
+        else if (config.add_base_ints) 18 else 0;
+        const float_fields: usize = if (config.add_base_floats) 3 else 0;
+        const max_fields = base_info.field_names.len + int_fields + float_fields + config.custom_types.len;
+
+        comptime var field_names: [max_fields][:0]const u8 = undefined;
+        comptime var field_types: [max_fields]type = undefined;
+        comptime var field_attrs: [max_fields]Type.Union.FieldAttributes = undefined;
+        comptime var tag_values: [max_fields]comptime_int = undefined;
+        comptime var field_count: usize = 0;
+
+        inline for (base_info.field_names, base_info.field_types, base_info.field_attrs, base_tag_info.field_values) |name, T, attr, value| {
+            field_names[field_count] = name;
+            field_types[field_count] = T;
+            field_attrs[field_count] = attr;
+            tag_values[field_count] = value;
+            field_count += 1;
+        }
+
         if (config.use_custom_bit_width_range) {
-            @setEvalBranchQuota(config.max_int_bit_width * 10);
             inline for (config.min_int_bit_width..config.max_int_bit_width) |bit_width| {
-                const uint_name: [:0]const u8 = @typeName(@Int(.unsigned, bit_width));
-                const uint_type = Typed(@Int(.unsigned, bit_width), config);
-                u_names = u_names ++ [_][:0]const u8{uint_name};
-                u_types = u_types ++ [_]type{uint_type};
-                t_names = t_names ++ [_][:0]const u8{uint_name};
-                t_vals = t_vals ++ [_]comptime_int{t_vals.len};
-                const int_name: [:0]const u8 = @typeName(@Int(.signed, bit_width));
-                const int_type = Typed(@Int(.signed, bit_width), config);
-                u_names = u_names ++ [_][:0]const u8{int_name};
-                u_types = u_types ++ [_]type{int_type};
-                t_names = t_names ++ [_][:0]const u8{int_name};
-                t_vals = t_vals ++ [_]comptime_int{t_vals.len};
+                inline for (.{ @Int(.unsigned, bit_width), @Int(.signed, bit_width) }) |IntT| {
+                    const name: [:0]const u8 = fmt.comptimePrint("{s}", .{@typeName(IntT)});
+                    const T = Typed(IntT, config);
+                    field_names[field_count] = name;
+                    field_types[field_count] = T;
+                    field_attrs[field_count] = .{ .@"align" = @alignOf(T) };
+                    tag_values[field_count] = field_count;
+                    field_count += 1;
+                }
             }
-        } //
-        else {
-            @setEvalBranchQuota(100_000);
+        } else {
             if (config.add_base_ints) {
                 const int_union = union(enum) {
                     u1: Typed(u1, config),
@@ -525,11 +533,12 @@ pub fn Generic(comptime config: Config) type {
                 };
                 const int_info = @typeInfo(int_union).@"union";
                 const int_tag_info = @typeInfo(int_info.tag_type.?).@"enum";
-                u_names = u_names ++ int_info.field_names;
-                u_types = u_types ++ int_info.field_types;
-                for (int_tag_info.field_names, int_tag_info.field_values) |tag_name, tag_val| {
-                    t_names = t_names ++ [_][:0]const u8{tag_name};
-                    t_vals = t_vals ++ [_]comptime_int{tag_val + 2};
+                inline for (int_info.field_names, int_info.field_types, int_info.field_attrs, int_tag_info.field_values) |name, T, attr, value| {
+                    field_names[field_count] = name;
+                    field_types[field_count] = T;
+                    field_attrs[field_count] = attr;
+                    tag_values[field_count] = value + 2;
+                    field_count += 1;
                 }
             }
             if (config.add_base_floats) {
@@ -541,28 +550,27 @@ pub fn Generic(comptime config: Config) type {
                 };
                 const float_info = @typeInfo(float_union).@"union";
                 const float_tag_info = @typeInfo(float_info.tag_type.?).@"enum";
-                const add_val: comptime_int = //
-                    if (config.add_base_ints) 20 //
-                    else 2;
-                u_names = u_names ++ float_info.field_names;
-                u_types = u_types ++ float_info.field_types;
-                for (float_tag_info.field_names, float_tag_info.field_values) |tag_name, tag_val| {
-                    t_names = t_names ++ [_][:0]const u8{tag_name};
-                    t_vals = t_vals ++ [_]comptime_int{tag_val + add_val};
+                const add_val: comptime_int = if (config.add_base_ints) 20 else 2;
+                inline for (float_info.field_names, float_info.field_types, float_info.field_attrs, float_tag_info.field_values) |name, T, attr, value| {
+                    field_names[field_count] = name;
+                    field_types[field_count] = T;
+                    field_attrs[field_count] = attr;
+                    tag_values[field_count] = value + add_val;
+                    field_count += 1;
                 }
             }
         }
-        var adds: u16 = 0;
+
         for (config.custom_types) |T| {
             const AddT = addT: {
                 const add_info = @typeInfo(T);
                 switch (add_info) {
                     // Check for `Value.Typed`
                     .@"struct" => |struct_info| {
-                        const base_struct_info = @typeInfo(@TypeOf(Typed(bool, config){})).@"struct";
-                        if (struct_info.field_names.len != base_struct_info.field_names.len) //
+                        const base_struct = @typeInfo(@TypeOf(Typed(bool, config){})).@"struct";
+                        if (struct_info.field_names.len != base_struct.field_names.len) //
                             break :addT Typed(T, config);
-                        for (struct_info.field_names, base_struct_info.field_names) |a_name, b_name| {
+                        for (struct_info.field_names, base_struct.field_names) |a_name, b_name| {
                             if (!mem.eql(u8, a_name, b_name)) //
                                 break :addT Typed(T, config);
                         }
@@ -571,99 +579,35 @@ pub fn Generic(comptime config: Config) type {
                     inline else => break :addT Typed(T, config),
                 }
             };
-            const union_name: [:0]const u8 = @typeName(AddT.ChildT);
-            const union_tag_val: comptime_int = t_vals.len + adds;
-            for (u_names, 0..) |existing, idx| {
-                if (!mem.eql(u8, existing, union_name)) //
+            const add_name: [:0]const u8 = fmt.comptimePrint("{s}", .{@typeName(AddT.ChildT)});
+            var replaced = false;
+            for (field_names[0..field_count], 0..) |name, idx| {
+                if (!mem.eql(u8, name, add_name)) //
                     continue;
-                adds += 1;
-                u_names = replaceNames: {
-                    var rebuild: [u_names.len][:0]const u8 = undefined;
-                    for (rebuild[0..], u_names, 0..) |*r_name, o_name, r_idx| //
-                        r_name.* = //
-                            if (r_idx == idx) union_name //
-                            else o_name;
-                    const rebuild_out = rebuild;
-                    break :replaceNames rebuild_out[0..];
-                };
-                u_types = replaceTypes: {
-                    var rebuild: [u_types.len]type = undefined;
-                    for (rebuild[0..], u_types, 0..) |*r_type, o_type, r_idx| //
-                        r_type.* = //
-                            if (r_idx == idx) AddT //
-                            else o_type;
-                    const rebuild_out = rebuild;
-                    break :replaceTypes rebuild_out[0..];
-                };
-                t_names = replaceTagNames: {
-                    var rebuild: [t_names.len][:0]const u8 = undefined;
-                    for (rebuild[0..], t_names, 0..) |*r_name, o_name, r_idx| //
-                        r_name.* = //
-                            if (r_idx == idx) union_name //
-                            else o_name;
-                    const rebuild_out = rebuild;
-                    break :replaceTagNames rebuild_out[0..];
-                };
-                t_vals = replaceTagVals: {
-                    var rebuild: [t_vals.len]comptime_int = undefined;
-                    for (rebuild[0..], t_vals, 0..) |*r_val, o_val, r_idx| //
-                        r_val.* = //
-                            if (r_idx == idx) union_tag_val //
-                            else o_val;
-                    const rebuild_out = rebuild;
-                    break :replaceTagVals rebuild_out[0..];
-                };
+                field_types[idx] = AddT;
+                field_attrs[idx] = .{ .@"align" = @alignOf(AddT) };
+                replaced = true;
                 break;
-            } //
-            else {
-                u_names = u_names ++ [_][:0]const u8{union_name};
-                u_types = u_types ++ [_]type{AddT};
-                t_names = t_names ++ [_][:0]const u8{union_name};
-                t_vals = t_vals ++ [_]comptime_int{union_tag_val};
+            }
+            if (!replaced) {
+                field_names[field_count] = add_name;
+                field_types[field_count] = AddT;
+                field_attrs[field_count] = .{ .@"align" = @alignOf(AddT) };
+                tag_values[field_count] = field_count;
+                field_count += 1;
             }
         }
-        const tag_type = math.IntFittingRange(0, t_vals.len);
+
+        const TagT = math.IntFittingRange(0, field_count);
+        var typed_tag_values: [field_count]TagT = undefined;
+        for (tag_values[0..field_count], 0..) |value, idx| //
+            typed_tag_values[idx] = @intCast(value);
         break :customUnion @Union(
             .auto,
-            @Enum(
-                tag_type,
-                .exhaustive,
-                fieldNames: {
-                    var field_names: [t_names.len][:0]const u8 = undefined;
-                    for (t_names, field_names[0..]) |name, *out| //
-                        out.* = name;
-                    const out_names = field_names[0..];
-                    break :fieldNames out_names;
-                },
-                fieldValues: {
-                    var field_vals: [t_vals.len]tag_type = undefined;
-                    for (t_vals, field_vals[0..]) |val, *out| //
-                        out.* = val;
-                    const out_vals = field_vals[0..];
-                    break :fieldValues out_vals;
-                },
-            ),
-            fieldNames: {
-                var field_names: [u_names.len][:0]const u8 = undefined;
-                for (u_names, field_names[0..]) |name, *out| //
-                    out.* = name;
-                const out_names = field_names[0..];
-                break :fieldNames out_names;
-            },
-            fieldTypes: {
-                var field_types: [u_types.len]type = undefined;
-                for (u_types, field_types[0..]) |T, *out| //
-                    out.* = T;
-                const out_types = field_types[0..];
-                break :fieldTypes out_types;
-            },
-            fieldAttrs: {
-                const Attr = std.lang.Type.Union.FieldAttributes;
-                var field_attrs: [u_types.len]Attr = undefined;
-                for (field_attrs[0..]) |*attr| attr.* = .{};
-                const out_attrs = field_attrs[0..];
-                break :fieldAttrs out_attrs;
-            },
+            @Enum(TagT, .exhaustive, field_names[0..field_count], &typed_tag_values),
+            field_names[0..field_count],
+            field_types[0..field_count],
+            field_attrs[0..field_count],
         );
     };
 }
@@ -956,15 +900,9 @@ pub fn Custom(comptime config: Config) type {
         /// Create a Generic Value from a Valid Componenent Param, StructField, or UnionField (`from_comp`) using the provided FromConfig (`from_config`).
         /// This is intended for use with the corresponding `from()` methods in Command and Option, which ultimately create a Command from a given Struct.
         pub fn from(comptime from_comp: anytype, from_config: FromConfig) ?@This() {
-            const has_name = @hasField(@TypeOf(from_comp), "name");
-            const comp_name: []const u8 =
-                if (from_config.val_name) |val_name| //
-                    val_name //
-                else if (has_name) from_comp.name //
-                else if (@TypeOf(from_comp) == utils.FnParam) "" //
-                else @compileError("The provided component must be a Function Parameter, Struct Field, or Union Field.");
+            const comp_name: []const u8 = from_config.val_name orelse from_comp.name;
 
-            const FromT = if (has_name) from_comp.type else from_comp.type.?;
+            const FromT = from_comp.type;
             const comp_info = @typeInfo(FromT);
             if (comp_info == .pointer and comp_info.pointer.child != u8) {
                 if (!from_config.ignore_incompatible) @compileError("The component '" ++

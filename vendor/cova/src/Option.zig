@@ -21,7 +21,6 @@ const Io = std.Io;
 const toUpper = ascii.toUpper;
 
 const Value = @import("Value.zig");
-const utils = @import("utils.zig");
 
 /// Config for custom Option types.
 pub const Config = struct {
@@ -418,11 +417,8 @@ pub fn Custom(comptime config: Config) type {
             //usage_fn: ?*anyopaque = null,
         };
 
-        /// Create an Option from a StructField or UnionField descriptor (`field`) with the provided FromConfig (`from_config`).
+        /// Create an Option from a Valid Optional StructField or UnionField (`field`) with the provided FromConfig (`from_config`).
         pub fn from(comptime field: anytype, from_config: FromConfig) ?@This() {
-            const FieldT = @TypeOf(field);
-            if (FieldT != utils.StructField) //
-                @compileError("The provided `field` must be a StructField or UnionField descriptor but a '" ++ @typeName(FieldT) ++ "' was provided.");
             const optl_info = @typeInfo(field.type);
             //const optl =
             //    if (optl_info == .optional) optl_info.optional

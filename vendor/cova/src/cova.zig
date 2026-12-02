@@ -17,22 +17,6 @@ const testing = std.testing;
 const ArrayList = std.ArrayList;
 const Io = std.Io;
 
-/// Case-insensitive substring search.
-/// Zig 0.17 removed `std.ascii.indexOfIgnoreCase`; this replaces its use in cova.
-fn indexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
-    if (needle.len == 0) return 0;
-    if (haystack.len < needle.len) return null;
-    var i: usize = 0;
-    while (i <= haystack.len - needle.len) : (i += 1) {
-        var j: usize = 0;
-        while (j < needle.len) : (j += 1) {
-            if (ascii.toLower(haystack[i + j]) != ascii.toLower(needle[j])) break;
-        }
-        if (j == needle.len) return i;
-    }
-    return null;
-}
-
 // Cova
 pub const Command = @import("Command.zig");
 pub const Option = @import("Option.zig");
@@ -558,7 +542,7 @@ fn parseArgsCtx(
                                 ascii.eqlIgnoreCase(long_opt, long_name) or //
                                     ( //
                                         OptionT.allow_abbreviated_long_opts and //
-                                            indexOfIgnoreCase(long_name, long_opt) != null and //
+                                            ascii.findIgnoreCase(long_name, long_opt) != null and //
                                             ascii.eqlIgnoreCase(long_name[0..1], long_opt[0..1]) //
                                     );
                         }) {

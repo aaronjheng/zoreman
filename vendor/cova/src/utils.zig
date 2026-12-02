@@ -12,38 +12,6 @@ const Command = @import("Command.zig");
 const Option = @import("Option.zig");
 const Value = @import("Value.zig");
 
-/// Struct field descriptor combining the parallel type-info arrays
-/// (`field_names`/`field_types`/`field_attrs`) into a single struct.
-/// Zig 0.17 removed `std.meta.fields` and `builtin.Type.StructField` /
-/// `UnionField`; this replaces their use in cova.
-pub const StructField = struct {
-    name: [:0]const u8,
-    type: type,
-    default_value_ptr: ?*const anyopaque,
-
-    pub fn defaultValue(self: @This()) ?@field(self, "type") {
-        const dp: *const @field(self, "type") = @ptrCast(@alignCast(self.default_value_ptr orelse return null));
-        return dp.*;
-    }
-};
-
-/// Function parameter descriptor. Zig 0.17 removed `builtin.Type.Fn.Param`;
-/// function parameters are now described by `typeInfo(...).@"fn".param_types`.
-pub const FnParam = struct {
-    type: ?type,
-};
-
-/// Collect the struct fields of `T` as `StructField`s.
-pub fn structFields(comptime T: type) []const StructField {
-    const info = @typeInfo(T).@"struct";
-    comptime var out: [info.field_names.len]StructField = undefined;
-    for (&out, info.field_names, info.field_types, info.field_attrs) |*f, name, FT, attrs| {
-        f.* = .{ .name = name, .type = FT, .default_value_ptr = attrs.default_value_ptr };
-    }
-    const frozen = out;
-    return frozen[0..];
-}
-
 /// Multi-Slice Formatter
 /// Note, this is intended for slices of Bytes (`[]const u8`) only.
 pub const MultiSliceFormatter = struct {

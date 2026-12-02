@@ -16,13 +16,16 @@ pub fn build(b: *Build) void {
     const bin_name = b.option([]const u8, "name", "A name for the binary being created.");
 
     // Modules & Artifacts
+    // - Lib Module
+    const cova_mod = b.addModule("cova", .{
+        .root_source_file = b.path("src/cova.zig"),
+    });
     // - Meta Module (for Docs and Tests)
-    const cova_meta_mod = b.addModule("cova", .{
+    const cova_meta_mod = b.createModule(.{
         .root_source_file = b.path("src/cova.zig"),
         .target = target,
         .optimize = optimize,
     });
-    const cova_mod = cova_meta_mod;
     // - Generator Artifact
     _ = b.addModule("cova_gen", .{
         .root_source_file = b.path("src/generator.zig"),
@@ -50,7 +53,6 @@ pub fn build(b: *Build) void {
     const build_docs_step = b.step("docs", "Build the cova library docs");
     build_docs_step.dependOn(&build_docs.step);
 
-
     //==========================================
     // Examples
     //==========================================
@@ -67,7 +69,7 @@ pub fn build(b: *Build) void {
         };
         // - Mod
         const ex_mod = b.createModule(.{
-            .root_source_file = b.path(fmt.allocPrint(ex_alloc, "examples/{s}.zig", .{ ex_name }) catch @panic("OOM")),
+            .root_source_file = b.path(fmt.allocPrint(ex_alloc, "examples/{s}.zig", .{ex_name}) catch @panic("OOM")),
             .target = target,
             .optimize = optimize,
         });
@@ -77,7 +79,9 @@ pub fn build(b: *Build) void {
             .root_module = ex_mod,
         });
         ex_mod.addImport("cova", cova_mod);
-        const build_ex_demo = b.addInstallArtifact(ex_exe, .{});
+        const build_ex_demo = b.addInstallArtifact(ex_exe, .{
+            .dest_dir = .{ .override = .{ .custom = "../bin" } },
+        });
         const build_ex_demo_step = b.step(example, "Build the '" ++ example ++ "' example (default: Debug)");
         build_ex_demo_step.dependOn(&build_ex_demo.step);
         // - Demo Meta Docs
@@ -87,20 +91,20 @@ pub fn build(b: *Build) void {
             b.path("src/generator.zig"),
             ex_exe,
             .{
-                .kinds = &.{ .all },
+                .kinds = &.{.all},
                 .version = "0.10.2",
                 .ver_date = "07 MAY 2026",
                 .author = "00JCIV00",
                 .copyright = "MIT License",
                 .help_docs_config = .{
-                    .local_filepath = fmt.allocPrint(ex_alloc, "examples/{s}_meta/help_docs/", .{ ex_scored }) catch @panic("OOM"),
+                    .local_filepath = fmt.allocPrint(ex_alloc, "examples/{s}_meta/help_docs/", .{ex_scored}) catch @panic("OOM"),
                 },
                 .tab_complete_config = .{
-                    .local_filepath = fmt.allocPrint(ex_alloc,"examples/{s}_meta/tab_completions/", .{ ex_scored }) catch @panic("OOM"),
+                    .local_filepath = fmt.allocPrint(ex_alloc, "examples/{s}_meta/tab_completions/", .{ex_scored}) catch @panic("OOM"),
                     .include_opts = true,
                 },
                 .arg_template_config = .{
-                    .local_filepath = fmt.allocPrint(ex_alloc, "examples/{s}_meta/arg_templates/", .{ ex_scored }) catch @panic("OOM"),
+                    .local_filepath = fmt.allocPrint(ex_alloc, "examples/{s}_meta/arg_templates/", .{ex_scored}) catch @panic("OOM"),
                 },
             },
         );
@@ -108,7 +112,6 @@ pub fn build(b: *Build) void {
         ex_demo_gen_step.dependOn(&ex_demo_gen.step);
     }
 }
-
 
 /// Add Cova's Meta Doc Generation Step to a project's `build.zig`.
 /// Note, the `program_step` must have the same Target as the host machine.
@@ -175,10 +178,12 @@ fn createDocGenStep(
         .optimize = .Debug,
     });
     const cova_gen_exe = b.addExecutable(.{
-        .name = fmt.allocPrint(b.allocator, "cova_generator_{s}", .{ program_step.name }) catch @panic("OOM"),
+        .name = fmt.allocPrint(b.allocator, "cova_generator_{s}", .{program_step.name}) catch @panic("OOM"),
         .root_module = cova_gen_mod,
     });
-    b.installArtifact(cova_gen_exe);
+    b.getInstallStep().dependOn(&b.addInstallArtifact(cova_gen_exe, .{
+        .dest_dir = .{ .override = .{ .custom = "../bin" } },
+    }).step);
     cova_gen_exe.root_module.addImport("cova", cova_mod);
     cova_gen_exe.root_module.addImport("program", program_mod);
 
@@ -189,10 +194,9 @@ fn createDocGenStep(
     sub_conf_map.put(b.allocator, "tab_complete_config", null) catch @panic("OOM");
     sub_conf_map.put(b.allocator, "arg_template_config", null) catch @panic("OOM");
 
-const meta_doc_struct = @typeInfo(generate.MetaDocConfig).@"struct";
-    inline for (meta_doc_struct.field_names, 0..) |field_name, i| {
-        const field_type = meta_doc_struct.field_types[i];
-        switch(@typeInfo(field_type)) {
+    const config_info = @typeInfo(generate.MetaDocConfig).@"struct";
+    inline for (config_info.field_names, config_info.field_types) |field_name, field_type| {
+        switch (@typeInfo(field_type)) {
             .@"struct", .@"enum" => continue,
             .optional => |optl| {
                 switch (@typeInfo(optl.child)) {
@@ -200,13 +204,12 @@ const meta_doc_struct = @typeInfo(generate.MetaDocConfig).@"struct";
                         const maybe_conf = @field(doc_gen_config, field_name);
                         if (maybe_conf) |conf| {
                             const doc_conf_opts = b.addOptions();
-                            inline for (struct_info.field_names, 0..) |s_field_name, si| {
-                                const s_field_type = struct_info.field_types[si];
-                                if (@typeInfo(s_field_type) == .@"enum") {
-                                    doc_conf_opts.addOption(usize, s_field_name, @intFromEnum(@field(conf, s_field_name)));
+                            inline for (struct_info.field_names, struct_info.field_types) |s_name, s_type| {
+                                if (@typeInfo(s_type) == .@"enum") {
+                                    doc_conf_opts.addOption(usize, s_name, @backingInt(@field(conf, s_name)));
                                     continue;
                                 }
-                                doc_conf_opts.addOption(s_field_type, s_field_name, @field(conf, s_field_name));
+                                doc_conf_opts.addOption(s_type, s_name, @field(conf, s_name));
                             }
                             doc_conf_opts.addOption(bool, "provided", true);
                             sub_conf_map.put(b.allocator, field_name, doc_conf_opts) catch @panic("OOM");
@@ -221,7 +224,7 @@ const meta_doc_struct = @typeInfo(generate.MetaDocConfig).@"struct";
                     var kinds_list: ArrayList(usize) = .empty;
                     defer kinds_list.deinit(b.allocator);
                     for (@field(doc_gen_config, field_name)) |kind|
-                        kinds_list.append(b.allocator, @intFromEnum(kind)) catch @panic("There was an issue with the Meta Doc Config.");
+                        kinds_list.append(b.allocator, @backingInt(kind)) catch @panic("There was an issue with the Meta Doc Config.");
                     md_conf_opts.addOption(
                         []const usize,
                         field_name,
@@ -241,16 +244,13 @@ const meta_doc_struct = @typeInfo(generate.MetaDocConfig).@"struct";
     cova_gen_exe.root_module.addOptions("md_config_opts", md_conf_opts);
     var sub_conf_map_iter = sub_conf_map.iterator();
     while (sub_conf_map_iter.next()) |conf| {
-        cova_gen_exe.root_module.addOptions(
-            conf.key_ptr.*,
-            if (conf.value_ptr.*) |conf_opts| //
-                conf_opts //
-            else confOpts: {
-                const conf_opts = b.addOptions();
-                conf_opts.addOption(bool, "provided", false);
-                break :confOpts conf_opts;
-            }
-        );
+        cova_gen_exe.root_module.addOptions(conf.key_ptr.*, if (conf.value_ptr.*) |conf_opts| //
+            conf_opts //
+        else confOpts: {
+            const conf_opts = b.addOptions();
+            conf_opts.addOption(bool, "provided", false);
+            break :confOpts conf_opts;
+        });
     }
     return b.addRunArtifact(cova_gen_exe);
 }
@@ -265,16 +265,14 @@ fn covaDep(b: *Build, args: anytype) *Build.Dependency {
                 const pkg = @field(all_pkgs, decl.name);
                 if (@hasDecl(pkg, "build_zig") and pkg.build_zig == @This()) //
                     break decl.name;
-            }
-            else break :getDep;
+            } else break :getDep;
         const dep_name = depName: {
             for (b.available_deps) |dep| {
                 if (mem.eql(u8, dep[1], pkg_hash)) //
                     break :depName dep[0];
-            }
-            else break :getDep;
+            } else break :getDep;
         };
         return b.dependency(dep_name, args);
     }
-    debug.panic("'cova' is not a dependency of '{s}'", .{ b.pathFromRoot("build.zig.zon") });
+    debug.panic("'cova' is not a dependency of '{s}'", .{b.pathFromRoot("build.zig.zon")});
 }

@@ -36,6 +36,7 @@ const toUpper = ascii.toUpper;
 
 const Option = @import("Option.zig");
 const Value = @import("Value.zig");
+const compat = @import("compat.zig");
 const utils = @import("utils.zig");
 const MultiSliceF = utils.MultiSliceFormatter;
 
@@ -1093,9 +1094,11 @@ pub fn Custom(comptime config: Config) type {
             // TODO: Make this a nullable field and just use null conditional syntax for adding descriptions below.
             const arg_descriptions = StaticStringMap([]const u8).initComptime(from_config.sub_descriptions);
 
-            const fields = utils.structFields(FromT);
+            const fields = compat.fields(FromT);
             const start_idx = if (from_config.ignore_first) 1 else 0;
-            inline for (fields[start_idx..]) |field| {
+            inline for (fields, 0..) |desc, desc_idx| {
+                if (desc_idx < start_idx) continue;
+                const field: compat.Field(desc.name, desc.type, desc.default_ptr) = .{};
                 if (from_config.ignore_prefix) |prefix| {
                     if (field.name.len > prefix.len and mem.eql(u8, field.name[0..prefix.len], prefix)) continue;
                 }
@@ -1283,7 +1286,7 @@ pub fn Custom(comptime config: Config) type {
         /// - Functions, Structs, Unions = Commands
         /// - Valid Single-Parameters = Single-Values (Valid Values can be found under `Value.zig/Generic`.)
         /// - Valid Array/Slice-Parameters = Multi-Values
-        /// - Note: Options can not be generated from Functions due to the lack of parameter names in `typeInfo(...).@"fn".param_types`.
+        /// - Note: Options can not be generated from Functions due to the lack of parameter names in `std.builtin.Type.@"fn".Param`.
         pub fn fromFn(comptime FromFn: type, comptime from_config: FromConfig) @This() {
             const from_info = @typeInfo(FromFn);
             if (from_info != .@"fn") //
@@ -1295,13 +1298,13 @@ pub fn Custom(comptime config: Config) type {
             const from_vals = from_vals_buf[0..];
             var vals_idx: u8 = 0;
             const arg_details = from_config.sub_descriptions; //StaticStringMap([]const u8).initComptime(from_config.sub_descriptions);
-            const param_types = from_info.@"fn".param_types;
+            const params = from_info.@"fn".param_types;
             const start_idx = //
                 if (from_config.ignore_first) 1 //
                 else 0;
-            inline for (param_types[start_idx..], 0..) |maybe_ptype, idx| {
-                const param = utils.FnParam{ .type = maybe_ptype };
-                const ParamT = maybe_ptype orelse @compileError(fmt.comptimePrint("Missing Parameter Type: {d}", .{idx}));
+            inline for (params[start_idx..], 0..) |maybe_param, idx| {
+                const ParamT = maybe_param orelse @compileError(fmt.comptimePrint("Missing Parameter Type: {d}", .{idx}));
+                const param: compat.Field("", ParamT, null) = .{};
                 switch (ParamT) {
                     Io, mem.Allocator => continue,
                     else => {},
@@ -1345,7 +1348,7 @@ pub fn Custom(comptime config: Config) type {
                         }
                     },
                     // Incompatible
-                    else => if (!from_config.ignore_incompatible) @compileError("The parameter of Type '" ++ @typeName(param.type) ++ "' is incompatible as it cannot be converted to a Command or Value."),
+                    else => if (!from_config.ignore_incompatible) @compileError("The parameter of Type '" ++ @typeName(ParamT) ++ "' is incompatible as it cannot be converted to a Command or Value."),
                 }
             }
 
@@ -1438,8 +1441,9 @@ pub fn Custom(comptime config: Config) type {
             };
             defer alloc.free(vals);
             var out: ToT = undefined;
-            const fields = utils.structFields(ToT);
-            inline for (fields) |field| {
+            const fields = compat.fields(ToT);
+            inline for (fields) |desc| {
+                const field: compat.Field(desc.name, desc.type, desc.default_ptr) = .{};
                 if (field.type == @This() or field.type == OptionT or field.type == ValueT) //
                     continue;
                 var arg_name_buf: [field.name.len]u8 = field.name[0..].*;
@@ -1629,7 +1633,7 @@ pub fn Custom(comptime config: Config) type {
             }
             const cmd_vals = self.vals orelse {
                 log.err("The provided function requires {d} parameters but only {d} was/were provided.", .{
-                    fn_info.@"fn".params.len,
+                    fn_info.@"fn".param_types.len,
                     if (self.vals == null) 0 //
                     else self.vals.?.len,
                 });
@@ -1637,12 +1641,12 @@ pub fn Custom(comptime config: Config) type {
             };
             const params = valsToParams: {
                 const param_types = comptime paramTypes: {
-                    var types: [fn_info.@"fn".params.len]type = undefined;
-                    for (types[0..], fn_info.@"fn".params) |*T, param| //
-                        T.* = param.type.?;
+                    var types: [fn_info.@"fn".param_types.len]type = undefined;
+                    for (types[0..], fn_info.@"fn".param_types) |*T, maybe_param| //
+                        T.* = maybe_param.?;
                     break :paramTypes types;
                 };
-                var params_tuple: meta.Tuple(param_types[0..]) = undefined;
+                var params_tuple: @Tuple(param_types[0..]) = undefined;
                 var val_idx: usize = 0;
                 inline for (param_types, &params_tuple, 0..) |ParamT, *param, idx| {
                     param.* = setParam: {
