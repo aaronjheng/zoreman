@@ -5,7 +5,8 @@
     .paths = .{""},
     .dependencies = .{
         .cova = .{
-            .path = "vendor/cova",
+            .url = "git+https://github.com/00JCIV00/cova.git#e7d1d05d0c14a3628884e0e34679ff9becfbc6bc",
+            .hash = "cova-0.10.2-_OE4R8jwBABdRLXL11MUxdgr72LTifV8xRgTcw9kUi3A",
         },
         .dotenv = .{
             .url = "git+https://github.com/dying-will-bullet/dotenv.git#f6dff7ce2c39ceaafd00114c7d0674376cd82b87",
